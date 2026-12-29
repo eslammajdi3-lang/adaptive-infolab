@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>مختبر الإنفوجرافيك التكيفي</title>
   <style>
-    :root { --bg:#f8fafc; --card:#ffffff; --ink:#0f172a; --muted:#475569; --pri:#0284c7; --ok:#15803d; --warn:#b45309; }
+    :root { --bg:#f8fafc; --card:#ffffff; --ink:#0f172a; --muted:#475569; --pri:#0284c7; --ok:#15803d; --warn:#b45309; --err:#b91c1c; }
     body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink); }
     header { background:#0f172a; color:#fff; padding:16px 24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
     .wrap { max-width:980px; margin:24px auto; padding:0 16px; }
@@ -17,7 +17,10 @@
     table { width:100%; border-collapse:collapse; font-size:14px; }
     th,td { border:1px solid #e2e8f0; padding:8px; text-align:right; }
     .hidden { display:none; }
-    .msg { padding:10px 12px; border-radius:10px; background:#f1f5f9; margin-top:10px; }
+    .msg { padding:12px 14px; border-radius:10px; background:#f1f5f9; margin-top:12px; border-right:4px solid var(--pri); line-height:1.6; }
+    .msg.ok { background:#f0fdf4; border-right-color:var(--ok); color:#14532d; }
+    .msg.warn { background:#fffbeb; border-right-color:var(--warn); color:#78350f; }
+    .msg.err { background:#fef2f2; border-right-color:var(--err); color:#7f1d1d; }
   </style>
 </head>
 <body>
@@ -42,6 +45,7 @@
       <h2>الاختبار التشخيصي القبلي</h2>
       <div id="diag-questions"></div>
       <button onclick="submitDiagnostic()">تحليل المستوى وتحديد المسار</button>
+      <div id="diag-feedback" class="msg hidden"></div>
     </div>
 
     <div id="learn-box" class="hidden">
@@ -54,7 +58,7 @@
       </div>
       <h2 id="mod-title"></h2>
       <p id="mod-content"></p>
-      <div id="mod-hint" class="msg hidden"></div>
+      <div id="mod-hint" class="msg warn hidden"></div>
 
       <div class="q">
         <strong id="form-q-text"></strong>
@@ -147,12 +151,14 @@ function startSession(){
   }
   currentUser = name;
   document.getElementById("login-box").classList.add("hidden");
+  document.getElementById("feedback").classList.add("hidden");
   if(db[name].diagScore === null) renderDiag();
-  else renderLearn();
+  else renderLearn(true);
 }
 
 function renderDiag(){
   document.getElementById("diag-box").classList.remove("hidden");
+  document.getElementById("diag-feedback").classList.add("hidden");
   const box = document.getElementById("diag-questions");
   box.innerHTML = DIAG.map((d,i)=>`
     <div class="q">
@@ -176,11 +182,19 @@ function submitDiagnostic(){
   u.level = pct < 60 ? "مبتدئ" : pct < 85 ? "متوسط" : "متقدم";
   u.needsSupport = pct < 60;
   saveDB(db);
-  document.getElementById("diag-box").classList.add("hidden");
-  renderLearn();
+
+  const dfb = document.getElementById("diag-feedback");
+  dfb.className = "msg " + (u.level === "مبتدئ" ? "warn" : "ok");
+  dfb.innerHTML = `<strong>نتيجة التشخيص: ${pct}%</strong> — تم توجيهك إلى مسار <strong>${u.level}</strong> ${u.needsSupport ? "مع تفعيل الدعم والتلميحات." : "وفق مستوى إتقانك القبلي."}`;
+  dfb.classList.remove("hidden");
+
+  setTimeout(()=>{
+    document.getElementById("diag-box").classList.add("hidden");
+    renderLearn(true);
+  }, 1500);
 }
 
-function renderLearn(){
+function renderLearn(resetFeedback = false){
   const u = loadDB()[currentUser];
   const m = MODULES[u.moduleIdx % MODULES.length];
   document.getElementById("learn-box").classList.remove("hidden");
@@ -199,7 +213,7 @@ function renderLearn(){
   document.getElementById("form-q-opts").innerHTML = m.opts.map((o,i)=>
     `<label style="display:block;margin-top:4px;"><input type="radio" name="fq" value="${i}"> ${o}</label>`
   ).join("");
-  document.getElementById("feedback").classList.add("hidden");
+  if(resetFeedback) document.getElementById("feedback").classList.add("hidden");
 }
 
 function checkFormative(){
@@ -209,7 +223,7 @@ function checkFormative(){
   const u = db[currentUser];
   const m = MODULES[u.moduleIdx % MODULES.length];
   const fb = document.getElementById("feedback");
-  fb.classList.remove("hidden");
+  const correctText = m.opts[m.ans];
 
   if(Number(sel.value) === m.ans){
     u.failStreak = 0;
@@ -218,20 +232,24 @@ function checkFormative(){
     else if(u.mastery >= 60) u.level = "متوسط";
     u.needsSupport = u.mastery < 60;
     if(!u.completed.includes(m.id)) u.completed.push(m.id);
-    fb.textContent = "إجابة صحيحة! تم تحديث مؤشر الإتقان وتكييف المسار.";
+    fb.className = "msg ok";
+    fb.innerHTML = `<strong>إجابة صحيحة!</strong> تم تحديث مؤشر الإتقان إلى ${u.mastery}% وتكييف المسار إلى <strong>${u.level}</strong>.`;
   } else {
     u.failStreak += 1;
     u.mastery = Math.max(0, u.mastery - 10);
     if(u.failStreak >= 2){
       u.level = "مبتدئ";
       u.needsSupport = true;
-      fb.textContent = "تغذية راجعة علاجية: تم تفعيل الدعم المكثف وتوجيهك لمسار المبتدئ لإعادة بناء المفهوم.";
+      fb.className = "msg err";
+      fb.innerHTML = `<strong>تغذية راجعة علاجية:</strong> تكرر الخطأ مرتين، فتم تحويلك إلى مسار <strong>مبتدئ</strong> وتفعيل الدعم. الإجابة الصحيحة: <em>${correctText}</em>.`;
     } else {
-      fb.textContent = "محاولة غير موفقة. راجع التلميح وحاول مجدداً.";
+      fb.className = "msg warn";
+      fb.innerHTML = `<strong>محاولة غير موفقة.</strong> الإجابة الصحيحة هي: <em>${correctText}</em>. راجع التلميح وحاول مجدداً.`;
     }
   }
   saveDB(db);
-  renderLearn();
+  renderLearn(false);
+  fb.classList.remove("hidden");
 }
 
 function nextModule(){
@@ -242,7 +260,7 @@ function nextModule(){
   }
   u.moduleIdx = (u.moduleIdx + 1) % MODULES.length;
   saveDB(db);
-  renderLearn();
+  renderLearn(true);
 }
 
 function logoutStudent(){
