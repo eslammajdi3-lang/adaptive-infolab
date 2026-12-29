@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مختبر الإنفوجرافيك التكيفي</title>
+  <style>
+    :root { --bg:#f8fafc; --card:#ffffff; --ink:#0f172a; --muted:#475569; --pri:#0284c7; --ok:#15803d; --warn:#b45309; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink); }
+    header { background:#0f172a; color:#fff; padding:16px 24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+    .wrap { max-width:980px; margin:24px auto; padding:0 16px; }
+    .card { background:var(--card); border-radius:14px; padding:20px; box-shadow:0 4px 18px rgba(15,23,42,.06); margin-bottom:16px; }
+    button { background:var(--pri); color:#fff; border:0; border-radius:10px; padding:10px 16px; cursor:pointer; font-weight:600; }
+    button.sec { background:#e2e8f0; color:var(--ink); }
+    .badge { display:inline-block; padding:4px 10px; border-radius:999px; font-size:13px; background:#e0f2fe; color:#0369a1; }
+    .q { margin:12px 0; padding:12px; border:1px solid #e2e8f0; border-radius:10px; }
+    table { width:100%; border-collapse:collapse; font-size:14px; }
+    th,td { border:1px solid #e2e8f0; padding:8px; text-align:right; }
+    .hidden { display:none; }
+    .msg { padding:10px 12px; border-radius:10px; background:#f1f5f9; margin-top:10px; }
+  </style>
+</head>
+<body>
+<header>
+  <div><strong>مختبر الإنفوجرافيك التكيفي</strong> — نظام تعلم تكيفي</div>
+  <div>
+    <button class="sec" onclick="showView('student')">واجهة المتعلم</button>
+    <button class="sec" onclick="openTeacherGate()">لوحة المعلم</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <!-- واجهة المتعلم -->
+  <section id="view-student" class="card">
+    <div id="login-box">
+      <h2>تسجيل الدخول / استئناف الجلسة</h2>
+      <input id="stu-name" placeholder="اسم المتعلم" style="padding:10px;border-radius:8px;border:1px solid #cbd5e1;min-width:240px;" />
+      <button onclick="startSession()">بدء أو متابعة</button>
+    </div>
+
+    <div id="diag-box" class="hidden">
+      <h2>الاختبار التشخيصي القبلي</h2>
+      <div id="diag-questions"></div>
+      <button onclick="submitDiagnostic()">تحليل المستوى وتحديد المسار</button>
+    </div>
+
+    <div id="learn-box" class="hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div>
+          <span class="badge" id="level-badge"></span>
+          <span class="badge" id="mastery-badge"></span>
+        </div>
+        <button class="sec" onclick="logoutStudent()">خروج وحفظ النقطة</button>
+      </div>
+      <h2 id="mod-title"></h2>
+      <p id="mod-content"></p>
+      <div id="mod-hint" class="msg hidden"></div>
+
+      <div class="q">
+        <strong id="form-q-text"></strong>
+        <div id="form-q-opts" style="margin-top:8px;"></div>
+      </div>
+      <button onclick="checkFormative()">تحقق من الإجابة</button>
+      <button class="sec" onclick="nextModule()">الوحدة التالية / محاولة ترقية</button>
+      <div id="feedback" class="msg hidden"></div>
+    </div>
+  </section>
+
+  <!-- لوحة تحكم المعلم -->
+  <section id="view-teacher" class="card hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      <h2>لوحة تحكم المعلم</h2>
+      <div>
+        <button onclick="exportCSV()">تصدير تقرير CSV</button>
+        <button class="sec" onclick="showView('student')">عودة للمتعلم</button>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>المتعلم</th><th>التشخيص</th><th>المستوى الحالي</th><th>الإتقان</th><th>الوحدة</th><th>الحالة</th>
+        </tr>
+      </thead>
+      <tbody id="teacher-rows"></tbody>
+    </table>
+  </section>
+</div>
+
+<script>
+const TEACHER_PIN = "2026"; // رمز مؤقت للتقييم - غيّره أو ألغِه بعد المناقشة
+const DIAG = [
+  { q:"ما الهدف الأساسي من التسلسل البصري في الإنفوجرافيك؟", opts:["زيادة الألوان","توجيه عين القارئ حسب الأهمية","إضافة نصوص طويلة"], ans:1 },
+  { q:"أي مخطط أنسب لعرض تطور نسبة مئوية خلال 5 سنوات؟", opts:["مخطط خطي/عمودي","خريطة ذهنية نصية","صورة فوتوغرافية عشوائية"], ans:0 },
+  { q:"ماذا يعني تقليل العبء المعرفي الخارجي؟", opts:["حذف البيانات المهمة","إزالة الزخارف المشتتة وتبسيط التخطيط","تصغير الخط إلى 8px"], ans:1 }
+];
+
+const MODULES = [
+  {
+    id:0, title:"الوحدة 1: تشريح الإنفوجرافيك وتقليل العبء المعرفي",
+    levels:{
+      "مبتدئ":{ text:"الإنفوجرافيك يجمع بين الصورة والرقم والمعلومة القصيرة. ابدأ بعنوان واضح و3 عناصر رئيسية فقط.", hint:"تلميح: ابحث عن الخيار الذي يقلل التشتت البصري." },
+      "متوسط":{ text:"وازن بين المساحات البيضاء (Whitespace) والشبكة الشبكية لضمان قراءة سريعة للمقارنات.", hint:"تلميح: التباين اللوني المدروس يبرز النقطة المحورية." },
+      "متقدم":{ text:"صمم بنية سردية متعددة الطبقات (Scrollytelling) تربط المؤشرات الإحصائية بسياق سببي.", hint:"تلميح: اربط الدليل البصري بالفرضية البحثية." }
+    },
+    q:"ما الإجراء الأفضل عند ازدحام شريحة الإنفوجرافيك بالأرقام؟",
+    opts:["دمجها في جدول ضخم","إبراز 2-3 مؤشرات رئيسية ونقل الباقي لملحق/تفاعل","تلوين كل رقم بلون مختلف"],
+    ans:1
+  },
+  {
+    id:1, title:"الوحدة 2: التفاعل والتغذية الراجعة في الإنفوجرافيك التفاعلي",
+    levels:{
+      "مبتدئ":{ text:"العناصر التفاعلية مثل الأزرار والنوافذ المنبثقة تكشف التفاصيل تدريجياً دون إرباك المتعلم.", hint:"تلميح: الكشف التدريجي يحمي الذاكرة العاملة." },
+      "متوسط":{ text:"استخدم حالات (States) وتلميحات سياقية مرتبطة بأخطاء المتعلم الشائعة.", hint:"تلميح: التغذية الراجعة الفعالة تشرح السبب." },
+      "متقدم":{ text:"اربط تتبع الأحداث (xAPI/Telemetry) بتعديل صعوبة السيناريو تلقائياً.", hint:"تلميح: البيانات السلوكية تقود التكيف." }
+    },
+    q:"متى يُعد الإنفوجرافيك التفاعلي أنجح تربوياً؟",
+    opts:["عندما يحتوي على حركات كثيرة","عندما يخدم التفاعلُ فهماً أعمق واتخاذ قرار","عندما يخفي العناوين"],
+    ans:1
+  }
+];
+
+const DB_KEY = "adaptive_infolab_db_v1";
+let currentUser = null;
+
+function loadDB(){ return JSON.parse(localStorage.getItem(DB_KEY) || "{}"); }
+function saveDB(db){ localStorage.setItem(DB_KEY, JSON.stringify(db)); }
+
+function showView(v){
+  document.getElementById("view-student").classList.toggle("hidden", v!=="student");
+  document.getElementById("view-teacher").classList.toggle("hidden", v!=="teacher");
+  if(v==="teacher") renderTeacher();
+}
+
+function openTeacherGate(){
+  const pin = prompt("أدخل رمز الدخول المؤقت للوحة المعلم (Dashboard PIN):");
+  if(pin === TEACHER_PIN) showView("teacher");
+  else if(pin !== null) alert("رمز الدخول غير صحيح.");
+}
+
+function startSession(){
+  const name = document.getElementById("stu-name").value.trim();
+  if(!name) return alert("اكتب اسم المتعلم.");
+  const db = loadDB();
+  if(!db[name]){
+    db[name] = { name, diagScore:null, level:"مبتدئ", mastery:0, moduleIdx:0, failStreak:0, needsSupport:false, completed:[] };
+    saveDB(db);
+  }
+  currentUser = name;
+  document.getElementById("login-box").classList.add("hidden");
+  if(db[name].diagScore === null) renderDiag();
+  else renderLearn();
+}
+
+function renderDiag(){
+  document.getElementById("diag-box").classList.remove("hidden");
+  const box = document.getElementById("diag-questions");
+  box.innerHTML = DIAG.map((d,i)=>`
+    <div class="q">
+      <div><strong>${i+1}. ${d.q}</strong></div>
+      ${d.opts.map((o,j)=>`<label style="display:block;margin-top:4px;"><input type="radio" name="d${i}" value="${j}"> ${o}</label>`).join("")}
+    </div>
+  `).join("");
+}
+
+function submitDiagnostic(){
+  let correct = 0;
+  DIAG.forEach((d,i)=>{
+    const sel = document.querySelector(`input[name="d${i}"]:checked`);
+    if(sel && Number(sel.value) === d.ans) correct++;
+  });
+  const pct = Math.round((correct / DIAG.length) * 100);
+  const db = loadDB();
+  const u = db[currentUser];
+  u.diagScore = pct;
+  u.mastery = pct;
+  u.level = pct < 60 ? "مبتدئ" : pct < 85 ? "متوسط" : "متقدم";
+  u.needsSupport = pct < 60;
+  saveDB(db);
+  document.getElementById("diag-box").classList.add("hidden");
+  renderLearn();
+}
+
+function renderLearn(){
+  const u = loadDB()[currentUser];
+  const m = MODULES[u.moduleIdx % MODULES.length];
+  document.getElementById("learn-box").classList.remove("hidden");
+  document.getElementById("level-badge").textContent = "المسار: " + u.level;
+  document.getElementById("mastery-badge").textContent = "الإتقان: " + u.mastery + "%";
+  document.getElementById("mod-title").textContent = m.title;
+  document.getElementById("mod-content").textContent = m.levels[u.level].text;
+
+  const hintEl = document.getElementById("mod-hint");
+  if(u.level === "مبتدئ" || u.failStreak >= 2){
+    hintEl.textContent = m.levels[u.level].hint;
+    hintEl.classList.remove("hidden");
+  } else hintEl.classList.add("hidden");
+
+  document.getElementById("form-q-text").textContent = m.q;
+  document.getElementById("form-q-opts").innerHTML = m.opts.map((o,i)=>
+    `<label style="display:block;margin-top:4px;"><input type="radio" name="fq" value="${i}"> ${o}</label>`
+  ).join("");
+  document.getElementById("feedback").classList.add("hidden");
+}
+
+function checkFormative(){
+  const sel = document.querySelector('input[name="fq"]:checked');
+  if(!sel) return alert("اختر إجابة أولاً.");
+  const db = loadDB();
+  const u = db[currentUser];
+  const m = MODULES[u.moduleIdx % MODULES.length];
+  const fb = document.getElementById("feedback");
+  fb.classList.remove("hidden");
+
+  if(Number(sel.value) === m.ans){
+    u.failStreak = 0;
+    u.mastery = Math.min(100, u.mastery + 15);
+    if(u.mastery >= 85) u.level = "متقدم";
+    else if(u.mastery >= 60) u.level = "متوسط";
+    u.needsSupport = u.mastery < 60;
+    if(!u.completed.includes(m.id)) u.completed.push(m.id);
+    fb.textContent = "إجابة صحيحة! تم تحديث مؤشر الإتقان وتكييف المسار.";
+  } else {
+    u.failStreak += 1;
+    u.mastery = Math.max(0, u.mastery - 10);
+    if(u.failStreak >= 2){
+      u.level = "مبتدئ";
+      u.needsSupport = true;
+      fb.textContent = "تغذية راجعة علاجية: تم تفعيل الدعم المكثف وتوجيهك لمسار المبتدئ لإعادة بناء المفهوم.";
+    } else {
+      fb.textContent = "محاولة غير موفقة. راجع التلميح وحاول مجدداً.";
+    }
+  }
+  saveDB(db);
+  renderLearn();
+}
+
+function nextModule(){
+  const db = loadDB();
+  const u = db[currentUser];
+  if(u.mastery < 50 && u.level !== "مبتدئ"){
+    return alert("يُشترط إتقان أفضل قبل الانتقال.");
+  }
+  u.moduleIdx = (u.moduleIdx + 1) % MODULES.length;
+  saveDB(db);
+  renderLearn();
+}
+
+function logoutStudent(){
+  currentUser = null;
+  document.getElementById("learn-box").classList.add("hidden");
+  document.getElementById("login-box").classList.remove("hidden");
+  document.getElementById("stu-name").value = "";
+}
+
+function renderTeacher(){
+  const db = loadDB();
+  const rows = Object.values(db);
+  const tbody = document.getElementById("teacher-rows");
+  tbody.innerHTML = rows.length ? rows.map(u=>`
+    <tr>
+      <td>${u.name}</td>
+      <td>${u.diagScore ?? "-"}%</td>
+      <td>${u.level}</td>
+      <td>${u.mastery}%</td>
+      <td>وحدة ${(u.moduleIdx % MODULES.length) + 1}</td>
+      <td>${u.needsSupport ? "يحتاج دعم" : "متقدم/مستقر"}</td>
+    </tr>
+  `).join("") : `<tr><td colspan="6">لا توجد بيانات مسجلة بعد.</td></tr>`;
+}
+
+function exportCSV(){
+  const rows = Object.values(loadDB());
+  const hdr = ["Name,Diagnostic,Level,Mastery,Module,NeedsSupport"];
+  const body = rows.map(u=>`"${u.name}",${u.diagScore ?? ""},${u.level},${u.mastery},${(u.moduleIdx%MODULES.length)+1},${u.needsSupport}`);
+  const blob = new Blob(["\uFEFF" + hdr.concat(body).join("\n")], { type:"text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "adaptive_infolab_report.csv";
+  a.click();
+}
+</script>
+</body>
+</html>
